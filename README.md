@@ -35,7 +35,30 @@ In project2-fe:  project2/project2-be, project1, project2, zeta, project2/projec
 
 ## Install
 
-Requires `fzf` on your login shell's `PATH` (not needed with the [native picker](#native-picker)).
+The default picker needs a Rex whose server and app can show palette prompts (see [Pickers](#pickers)). The float picker, which is also the fallback, needs `fzf` on your login shell's `PATH` and **Rex → Settings → Rex Server → Remote Control** turned on.
+
+### With Amber
+
+Declare the plugin in your [Amber](https://github.com/rawnly/amber) setup in `~/.config/rex/init.lua`. `opts` takes the [options](#options) below:
+
+```lua
+amber.setup({
+  plugins = {
+    { "haxybaxy/rex-sessionizer", opts = { work_dir = "~/work" } },
+  },
+})
+rex.bind("ctrl+space>f", "sessionizer")
+```
+
+Then install it:
+
+```sh
+rex config reload && amber install
+```
+
+If you cloned the plugin before, remove its `require` line.
+
+### Without Amber
 
 ```sh
 git clone https://github.com/haxybaxy/rex-sessionizer ~/.config/rex/rex-sessionizer
@@ -48,7 +71,7 @@ require("rex-sessionizer").setup{ work_dir = "~/work" }
 rex.bind("ctrl+space>f", "sessionizer")
 ```
 
-Turn on **Rex → Settings → Rex Server → Remote Control** (required for the float picker), then run `rex config reload`.
+Then run `rex config reload`.
 
 The picker is also in the command palette as "Switch Project…".
 
@@ -58,7 +81,7 @@ The picker is also in the command palette as "Switch Project…".
 require("rex-sessionizer").setup{
   work_dir = "~/work",                 -- the directory whose subdirectories are projects
   bounds   = { 0.15, 0.1, 0.7, 0.8 },  -- float x, y, width, height as fractions of the window
-  picker   = "float",                  -- "native" lists in Rex's command palette instead (see below), make sure your server has API v17 or later
+  picker   = "native",                 -- "float" picks with fzf in a floating terminal instead (see below)
   layout   = nil,                      -- function(name, path) -> rex.layout for a new session
   script   = nil,                      -- picker script (default: sessionizer.sh)
 }
@@ -82,15 +105,15 @@ require("rex-sessionizer").setup{
 
 </details>
 
-## Native picker
-> [!NOTE]
-> This option will become the default once more people update.
+## Pickers
 
-`picker = "native"` lists projects in Rex's command palette instead of fzf. It needs a Rex whose server and app can show palette prompts (`rex.ui`, server API revision 17 or later).
+`picker = "native"`, the default since 0.3.0, lists projects in Rex's command palette. It needs a Rex whose server and app can show palette prompts (`rex.ui`, server API revision 17 or later).
 
 - Picking a project switches in place: no float, no fzf, and no Remote Control needed.
 - The list matches the float's, in the same order. Projects that already have a session are marked `open`, and the current one `current`.
 - The fzf float is used when Rex can't ask in the palette, and for sessions on remote hosts.
+
+`picker = "float"` always picks with fzf in a floating terminal, as before 0.3.0.
 
 ## CLI
 
@@ -108,6 +131,14 @@ Run from the CLI, the switch needs Remote Control, whichever picker you use.
 - **`ctrl+space` as a prefix**: to still send it to the terminal, add `rex.bind("ctrl+space>ctrl+space", "pane.send_key", { key = "ctrl+space" })`.
 
 ## Upgrade
+
+With Amber:
+
+```sh
+amber update haxybaxy/rex-sessionizer
+```
+
+Without Amber:
 
 ```sh
 git -C ~/.config/rex/rex-sessionizer pull && rex config reload
