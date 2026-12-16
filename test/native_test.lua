@@ -1,6 +1,6 @@
 -- Checks the picker option against the fake rex in fake_rex.lua: what the
--- native picker (picker = "native") lists in the palette, what it does with
--- each answer, and when it uses the fzf float instead. Needs only Lua 5.1 (or
+-- native picker, the default, lists in the palette, what it does with each
+-- answer, and when it uses the fzf float instead. Needs only Lua 5.1 (or
 -- LuaJIT):
 --
 --   luajit test/native_test.lua
@@ -33,7 +33,7 @@ local function fresh(opts)
   fake.dirs = { [WORK] = true, [APP] = true, [API] = true, [API_FE] = true }
   fake.run = answer_command
   listing = { dirs = { API_FE, APP, API } }
-  local options = { work_dir = "~/work", script = SCRIPT, picker = "native" }
+  local options = { work_dir = "~/work", script = SCRIPT }
   for k, v in pairs(opts or {}) do options[k] = v end
   return t.load_plugin(options)
 end
@@ -71,7 +71,7 @@ t.section("the option")
 do
   local M = fresh{ picker = "fzf" }
   t.check("an unknown picker is ignored with a warning",
-    M.options.picker == "float" and #fake:warnings() == 1 and fake:warnings()[1]:find("picker", 1, true),
+    M.options.picker == "native" and #fake:warnings() == 1 and fake:warnings()[1]:find("picker", 1, true),
     t.show(fake:warnings()))
 end
 
@@ -84,16 +84,10 @@ do
 end
 
 do
-  fresh()
-  local M = t.load_plugin{ work_dir = "~/work", script = SCRIPT }   -- no picker option
-  M.open(key_ctx())
-  t.check("the float is the default", M.options.picker == "float" and #questions() == 0 and #floats() == 1)
-end
-
-do
   local M = fresh()
   M.open(key_ctx())
-  t.check("native asks in the palette instead of opening a float", #questions() == 1 and #floats() == 0)
+  t.check("asks in the palette by default, without opening a float",
+    M.options.picker == "native" and #questions() == 1 and #floats() == 0)
 end
 
 --------------------------------------------------------------------------------
