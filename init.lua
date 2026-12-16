@@ -4,8 +4,8 @@
 --   require("rex-sessionizer").setup{ work_dir = "~/work" }
 --   rex.bind("ctrl+space>f", "sessionizer")
 --
--- The key opens a picker over the directories under work_dir: fzf in a float,
--- or Rex's command palette with picker = "native". Picking one switches Rex to
+-- The key opens a picker over the directories under work_dir: Rex's command
+-- palette, or fzf in a float with picker = "float". Picking one switches Rex to
 -- a session for that directory, creating it with a shell started there when it
 -- doesn't exist yet. Sessions are labelled after their directory, so the
 -- picker finds the session it created before.
@@ -16,19 +16,19 @@
 --                      rex do sessionizer_go path=my-project
 --
 -- How the picker hands back:
---   picker = "float", the default: the float runs sessionizer.sh, which picks
---   with fzf and hands the pick back with `rex do sessionizer_go`. The app
---   accepts that switch from the CLI only with Remote Control on (Rex →
---   Settings → Rex Server). The action can't wait for the pick itself: the
---   app stops taking input while a key-bound action runs.
---   picker = "native": the action asks in Rex's command palette with
---   rex.ui.pick, which pauses it until the person answers, and switches
---   itself. It needs no fzf and, run from a key, no Remote Control. The float
---   is used when Rex can't ask in the palette (see The native picker).
+--   picker = "native", the default: the action asks in Rex's command palette
+--   with rex.ui.pick, which pauses it until the person answers, and switches
+--   itself. It needs no fzf and, run from a key, no Remote Control.
+--   picker = "float", also used when Rex can't ask in the palette (see The
+--   native picker): the float runs sessionizer.sh, which picks with fzf and
+--   hands the pick back with `rex do sessionizer_go`. The app accepts that
+--   switch from the CLI only with Remote Control on (Rex → Settings → Rex
+--   Server). The action can't wait for the pick itself: the app stops taking
+--   input while a key-bound action runs.
 
 local M = {}
 
-M.version = "0.2.0"
+M.version = "0.3.0"
 
 M.options = {
   -- The directory whose subdirectories are projects. When the current project
@@ -36,10 +36,10 @@ M.options = {
   work_dir = "~/work",
   -- Where the picker floats: x, y, width, height as fractions of the window.
   bounds = { 0.15, 0.1, 0.7, 0.8 },
-  -- How the picker asks: "float" runs fzf in a floating terminal; "native"
-  -- lists in Rex's command palette, and uses the float when Rex can't ask
-  -- there.
-  picker = "float",
+  -- How the picker asks: "native" lists in Rex's command palette, and uses the
+  -- float when Rex can't ask there; "float" always runs fzf in a floating
+  -- terminal.
+  picker = "native",
   -- function(name, path) returning the layout for a new session, built with
   -- rex.layout. The default is one shell started in the directory.
   layout = nil,
@@ -50,7 +50,7 @@ M.options = {
 local SHELL = "com.superlogical.terminal.shell"
 
 -- The values the picker option takes.
-local PICKERS = { float = true, native = true }
+local PICKERS = { native = true, float = true }
 
 local state = { layer_id = nil }
 
@@ -354,7 +354,7 @@ function M.setup(opts)
     if not known[k] then
       warn("ignoring unknown option " .. tostring(k))
     elseif k == "picker" and not PICKERS[v] then
-      warn('ignoring option picker: expected "float" or "native", got ' .. tostring(v))
+      warn('ignoring option picker: expected "native" or "float", got ' .. tostring(v))
     else
       M.options[k] = v
     end
