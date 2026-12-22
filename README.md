@@ -11,7 +11,7 @@ https://github.com/user-attachments/assets/09a28223-c15a-40e3-b7be-e7d16c04c0ba
 
 ## Features
 
-- **Switch or create**: fuzzy-pick a directory under `~/work` to jump to its session. If it has none yet, one is created with a shell started in the directory.
+- **Switch or create**: fuzzy-pick a directory under `~/work` (or [several work dirs](#several-work-dirs)) to jump to its session. If it has none yet, one is created with a shell started in the directory.
 - **Nested projects**: when the current project holds only directories (a repo split into `frontend/` and `backend/`), those are listed first. Inside one of them, its siblings are listed first. Top-level projects are always below, and the current project last.
 - **One session per directory**: sessions are labelled after their directory, so picking it again reopens the same session.
 
@@ -80,6 +80,7 @@ The picker is also in the command palette as "Switch Project…".
 ```lua
 require("rex-sessionizer").setup{
   work_dir = "~/work",                 -- the directory whose subdirectories are projects
+  work_dirs = nil,                     -- several work dirs, each with an optional depth (see below)
   bounds   = { 0.15, 0.1, 0.7, 0.8 },  -- float x, y, width, height as fractions of the window
   picker   = "native",                 -- "float" picks with fzf in a floating terminal instead (see below)
   layout   = nil,                      -- function(name, path) -> rex.layout for a new session
@@ -105,6 +106,24 @@ require("rex-sessionizer").setup{
 
 </details>
 
+### Several work dirs
+
+`work_dirs` replaces `work_dir` with a list. Each entry is a path, or `{ path, depth = n }`:
+
+```lua
+require("rex-sessionizer").setup{
+  work_dirs = {
+    "~/work",                       -- ~/work/* are projects
+    { "~/clients", depth = 1 },     -- ~/clients/*/* are projects
+  },
+}
+```
+
+- **depth**: how many levels below the work dir to look for directories holding projects. `0`, the default, makes the work dir's subdirectories the projects. `1` scans each subdirectory of the work dir instead, so `~/clients/acme/site` is a project and `~/clients/acme` only groups projects.
+- **Order**: projects are listed work dir by work dir, in the order given.
+- **Titles**: with more than one work dir, the palette shows projects as `~/` paths.
+- **Missing dirs**: a work dir that doesn't exist is skipped; the picker fails only when none of them exist.
+
 ## Pickers
 
 `picker = "native"`, the default since 0.3.0, lists projects in Rex's command palette. It needs a Rex whose server and app can show palette prompts (`rex.ui`, server API revision 17 or later).
@@ -119,7 +138,7 @@ require("rex-sessionizer").setup{
 
 ```sh
 rex do sessionizer                    # open the picker
-rex do sessionizer_go path=<dir>      # open a directory's session: an absolute path, ~/path, or a name under work_dir
+rex do sessionizer_go path=<dir>      # open a directory's session: an absolute path, ~/path, or a name under a work dir
 ```
 
 Run from the CLI, the switch needs Remote Control, whichever picker you use.
