@@ -11,7 +11,7 @@ https://github.com/user-attachments/assets/09a28223-c15a-40e3-b7be-e7d16c04c0ba
 
 ## Features
 
-- **Switch or create**: fuzzy-pick a directory under `~/work` to jump to its session. If it has none yet, one is created with a shell started in the directory.
+- **Switch or create**: fuzzy-pick a directory under `~/work` to jump to its session. If it has none yet, one is created with a shell started in the directory. Directories you never want listed can be [excluded](#excluding-directories).
 - **Nested projects**: when the current project holds only directories (a repo split into `frontend/` and `backend/`), those are listed first. Inside one of them, its siblings are listed first. Top-level projects are always below, and the current project last.
 - **One session per directory**: sessions are labelled after their directory, so picking it again reopens the same session.
 
@@ -84,7 +84,7 @@ require("rex-sessionizer").setup{
   picker   = "native",                 -- "float" picks with fzf in a floating terminal instead (see below)
   layout   = nil,                      -- function(name, path) -> rex.layout for a new session
   script   = nil,                      -- picker script (default: sessionizer.sh)
-  exclude  = {},                       -- glob patterns for directory names to leave out, e.g. { "*.worktree" }
+  exclude  = {},                       -- glob patterns for directory names to leave out (see below)
 }
 ```
 
@@ -105,6 +105,21 @@ require("rex-sessionizer").setup{
 ```
 
 </details>
+
+### Excluding directories
+
+`exclude` leaves directories out of the picker by name. It takes a glob pattern, or a list of them:
+
+```lua
+require("rex-sessionizer").setup{
+  work_dir = "~/work",
+  exclude  = { "*.worktree", "archive" },
+}
+```
+
+- **Matching**: each pattern is a shell glob (`*`, `?`, `[...]`) matched against the directory's name, not its path, so `archive` matches `~/work/archive` and `~/work/project2/archive`. Matching is case-sensitive.
+- **Every level**: excluded directories are left out of the top-level projects, subprojects and siblings.
+- **Only the picker**: `rex do sessionizer_go path=<dir>` still opens an excluded directory.
 
 ## Pickers
 
