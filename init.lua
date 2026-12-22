@@ -4,7 +4,13 @@
 --   require("rex-sessionizer").setup{ work_dir = "~/work" }
 --   rex.bind("ctrl+space>f", "sessionizer")
 --
--- The key opens a picker over the directories under work_dir: Rex's command
+-- or, with several work directories:
+--
+--   require("rex-sessionizer").setup{
+--     work_dirs = { "~/work", { "~/clients", depth = 1 } },
+--   }
+--
+-- The key opens a picker over the directories under the work dirs: Rex's command
 -- palette, or fzf in a float with picker = "float". Picking one switches Rex to
 -- a session for that directory, creating it with a shell started there when it
 -- doesn't exist yet. Sessions are labelled after their directory, so the
@@ -34,6 +40,13 @@ M.options = {
   -- The directory whose subdirectories are projects. When the current project
   -- holds only directories, those are offered too; sessionizer.sh has the rules.
   work_dir = "~/work",
+  -- Several work directories, used in place of work_dir when set. Each entry
+  -- is a path, or a table { path, depth = n } (or { path = ..., depth = n }).
+  -- With depth 0, the default, the directory's subdirectories are projects;
+  -- with depth n, the directories n levels below it are scanned for projects
+  -- instead, so with depth 1 each subdirectory's subdirectories are projects.
+  -- setup replaces it with the list in use, as { path = ..., depth = n }.
+  work_dirs = nil,
   -- Where the picker floats: x, y, width, height as fractions of the window.
   bounds = { 0.15, 0.1, 0.7, 0.8 },
   -- How the picker asks: "native" lists in Rex's command palette, and uses the
@@ -198,14 +211,45 @@ local function open_picker(command)
   return layer
 end
 
--- An absolute path, ~/path, or a name under work_dir (or under home), as an
+-- The script arguments naming the work dirs.
+local function work_dir_args()
+  local args = {}
+  for _, w in ipairs(M.options.work_dirs) do
+    args[#args + 1] = "--work-dir"
+    args[#args + 1] = w.path
+    if w.depth > 0 then
+      args[#args + 1] = "--depth"
+      args[#args + 1] = tostring(w.depth)
+    end
+  end
+  return args
+end
+
+-- The work dirs for showing: ~/work, ~/clients.
+local function work_dirs_shown()
+  local shown = {}
+  for i, w in ipairs(M.options.work_dirs) do shown[i] = tilde(w.path) end
+  return table.concat(shown, ", ")
+end
+
+-- A command: the script, the work dirs, then rest.
+local function script_command(rest)
+  local argv = { M.options.script }
+  for _, a in ipairs(work_dir_args()) do argv[#argv + 1] = a end
+  for _, a in ipairs(rest) do argv[#argv + 1] = a end
+  return argv
+end
+
+-- An absolute path, ~/path, or a name under a work dir (or under home), as an
 -- absolute project directory.
 local function resolve_path(path)
   path = expand_home(trim(path or ""))
   if path == "" then fail("no path given") end
   local candidates = { path }
   if path:sub(1, 1) ~= "/" then
-    candidates = { M.options.work_dir .. "/" .. path, os.getenv("HOME") .. "/" .. path }
+    candidates = {}
+    for _, w in ipairs(M.options.work_dirs) do candidates[#candidates + 1] = w.path .. "/" .. path end
+    candidates[#candidates + 1] = os.getenv("HOME") .. "/" .. path
   end
   for _, p in ipairs(candidates) do
     if is_dir(p) then return p end
@@ -226,11 +270,7 @@ end
 
 -- The fzf picker, in a float over the session the action runs in.
 local function float_pick(ctx)
-  local layer = open_picker{
-    M.options.script,
-    "--work-dir", M.options.work_dir,
-    "--current",  session_label(ctx.session_id) or "",
-  }
+  local layer = open_picker(script_command{ "--current", session_label(ctx.session_id) or "" })
   return { layer_id = layer.layer_id }
 end
 
@@ -276,12 +316,7 @@ end
 -- The project directories in picker order, as sessionizer.sh --list prints
 -- them for the session labelled current.
 local function project_dirs(current)
-  local result, err = rex.exec({
-    M.options.script,
-    "--work-dir", M.options.work_dir,
-    "--current",  current,
-    "--list",
-  }, { timeout = 10 })
+  local result, err = rex.exec(script_command{ "--current", current, "--list" }, { timeout = 10 })
   if result == nil then fail("can't run " .. M.options.script .. ": " .. tostring(err)) end
   if not result.ok then fail("listing projects failed: " .. first_line(result.stderr)) end
   local dirs = {}
@@ -289,10 +324,13 @@ local function project_dirs(current)
   return dirs
 end
 
--- A project directory as the palette shows it: relative to work_dir.
+-- A project directory as the palette shows it: relative to the work dir when
+-- there is only one, else with the home directory as ~.
 local function project_title(path)
-  local prefix = M.options.work_dir .. "/"
-  if path:sub(1, #prefix) == prefix then return path:sub(#prefix + 1) end
+  if #M.options.work_dirs == 1 then
+    local prefix = M.options.work_dirs[1].path .. "/"
+    if path:sub(1, #prefix) == prefix then return path:sub(#prefix + 1) end
+  end
   return tilde(path)
 end
 
@@ -318,8 +356,15 @@ local function project_items(dirs, current)
 end
 
 local function native_pick(ctx)
-  if not is_dir(M.options.work_dir) then
-    fail("work_dir is not a directory: " .. M.options.work_dir)
+  local found = false
+  for _, w in ipairs(M.options.work_dirs) do
+    if is_dir(w.path) then found = true; break end
+  end
+  if not found then
+    if #M.options.work_dirs == 1 then
+      fail("work_dir is not a directory: " .. M.options.work_dirs[1].path)
+    end
+    fail("none of work_dirs is a directory: " .. work_dirs_shown())
   end
   local current = session_label(ctx.session_id) or ""
   local items = project_items(project_dirs(current), current)
@@ -327,7 +372,7 @@ local function native_pick(ctx)
   local answer, fallback = ask{
     title       = "Project",
     placeholder = #items > 0 and "Pick a project"
-                  or ("Nothing under " .. tilde(M.options.work_dir)),
+                  or ("Nothing under " .. work_dirs_shown()),
     items       = items,
   }
   if fallback then return float_pick(ctx) end
@@ -347,9 +392,26 @@ function M.open(ctx)
   return float_pick(ctx)
 end
 
+-- A work_dirs entry as { path = ..., depth = n }, or nil and why not.
+local function work_dir_entry(entry)
+  local path, depth = entry, 0
+  if type(entry) == "table" then
+    path, depth = entry.path or entry[1], entry.depth or 0
+  end
+  if type(path) ~= "string" or trim(path) == "" then
+    return nil, "expected a path or { path, depth = n }"
+  end
+  if type(depth) ~= "number" or depth < 0 or depth ~= math.floor(depth) then
+    return nil, "depth must be a whole number of 0 or more, got " .. tostring(depth)
+  end
+  return { path = (expand_home(trim(path)):gsub("(.)/+$", "%1")), depth = depth }
+end
+
 function M.setup(opts)
-  local known = { layout = true, script = true }
+  local known = { layout = true, script = true, work_dirs = true }
   for k in pairs(M.options) do known[k] = true end
+  -- work_dir alone replaces the work dirs an earlier setup set.
+  if opts and opts.work_dir ~= nil and opts.work_dirs == nil then M.options.work_dirs = nil end
   for k, v in pairs(opts or {}) do
     if not known[k] then
       warn("ignoring unknown option " .. tostring(k))
@@ -360,12 +422,31 @@ function M.setup(opts)
     end
   end
   M.options.work_dir = (expand_home(M.options.work_dir):gsub("/+$", ""))
+  local entries = M.options.work_dirs
+  if type(entries) ~= "table" then
+    if entries ~= nil then warn("ignoring option work_dirs: expected a list") end
+    entries = { M.options.work_dir }
+  elseif entries.path ~= nil or type(entries.depth) == "number" then
+    entries = { entries }  -- one entry given without its list
+  end
+  local work_dirs = {}
+  for i, entry in ipairs(entries) do
+    local w, why = work_dir_entry(entry)
+    if w then
+      work_dirs[#work_dirs + 1] = w
+    else
+      warn("ignoring work_dirs entry " .. i .. ": " .. why)
+    end
+  end
+  if #work_dirs == 0 then work_dirs = { { path = M.options.work_dir, depth = 0 } } end
+  M.options.work_dirs = work_dirs
+  M.options.work_dir  = work_dirs[1].path
   M.options.script   = expand_home(M.options.script or (module_dir() .. "/sessionizer.sh"))
 
   rex.action{
     name        = "sessionizer",
     title       = "Switch Project…",
-    description = "Pick a directory under " .. M.options.work_dir .. " and switch to its session.",
+    description = "Pick a directory under " .. work_dirs_shown() .. " and switch to its session.",
     category    = "Session",
     keywords    = "project work directory tmux sessionizer",
     run = function(ctx) return M.open(ctx) end,
@@ -374,7 +455,7 @@ function M.setup(opts)
   rex.action{
     name        = "sessionizer_go",
     title       = "Go to Project",
-    description = "Switch to the session for a directory under " .. M.options.work_dir .. ", creating it if needed.",
+    description = "Switch to the session for a directory under " .. work_dirs_shown() .. ", creating it if needed.",
     category    = "Session",
     args        = { path = "string" },
     run = function(ctx, args) return M.go(ctx, args.path) end,
