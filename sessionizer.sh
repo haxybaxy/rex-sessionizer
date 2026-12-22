@@ -3,8 +3,8 @@
 # rex-sessionizer picker. Started by init.lua in a floating terminal; see
 # that file for the Lua side.
 #
-#   sessionizer.sh --work-dir DIR [--current LABEL]
-#   sessionizer.sh --work-dir DIR [--current LABEL] --list
+#   sessionizer.sh --work-dir DIR [--current LABEL] [--exclude PATTERN]...
+#   sessionizer.sh --work-dir DIR [--current LABEL] [--exclude PATTERN]... --list
 #
 # Basic behavior:
 # - Lists directories inside the work dir as options in a fuzzy picker (fzf)
@@ -31,6 +31,9 @@
 # - When not in project2: project1, project2
 # - When in project2 or its subdirectories: project2-fe, project2-be, project1, project2
 #
+# --exclude PATTERN leaves out directories whose name matches the glob PATTERN
+# (e.g. '*.worktree'), at every level. It can be given more than once.
+#
 # --list prints the candidates in picker order, one absolute path per line,
 # and exits. The native picker (picker = "native" in init.lua) lists these in
 # Rex's command palette; it also helps with debugging.
@@ -40,11 +43,13 @@ set -euo pipefail
 work_dir="$HOME/work"
 current=""
 list_only=false
+excludes=()
 
 while [[ $# -gt 0 ]]; do
     case $1 in
         --work-dir) work_dir=$2; shift 2 ;;
         --current)  current=$2;  shift 2 ;;
+        --exclude)  excludes+=("$2"); shift 2 ;;
         --list)     list_only=true; shift ;;
         *) echo "sessionizer: unknown option: $1" >&2; exit 2 ;;
     esac
@@ -59,11 +64,27 @@ has_only_directories() {
     non_dirs=$(find "$dir" -mindepth 1 -maxdepth 1 ! -type d ! -name ".DS_Store" 2>/dev/null | wc -l)
 
     # True if: no non-dir items AND at least one subdirectory exists
-    [[ $non_dirs -eq 0 ]] && [[ -n "$(find "$dir" -mindepth 1 -maxdepth 1 -type d 2>/dev/null)" ]]
+    [[ $non_dirs -eq 0 ]] && [[ -n "$(subdirectories "$dir")" ]]
 }
 
+# True if the directory's name matches an --exclude pattern.
+is_excluded() {
+    local name pattern
+    name=$(basename "$1")
+    # The ${a[@]+...} form keeps bash 3.2 quiet about an empty array under set -u.
+    for pattern in ${excludes[@]+"${excludes[@]}"}; do
+        # shellcheck disable=SC2053 # the pattern is a glob on purpose
+        [[ $name == $pattern ]] && return 0
+    done
+    return 1
+}
+
+# Subdirectories of a directory, sorted, without excluded ones.
 subdirectories() {
-    find "$1" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort -f
+    find "$1" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort -f |
+        while IFS= read -r dir; do
+            is_excluded "$dir" || echo "$dir"
+        done
 }
 
 get_top_level_directories() {

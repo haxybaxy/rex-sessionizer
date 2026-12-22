@@ -135,6 +135,33 @@ do
 end
 
 --------------------------------------------------------------------------------
+t.section("the exclude option")
+--------------------------------------------------------------------------------
+
+do
+  local M = fresh{ exclude = { "*.worktree", "old" } }
+  M.open(key_ctx("app"))
+  local cmd = fake:commands()[1]
+  t.check("passes each pattern to the script",
+    cmd and t.same_list(cmd.argv, { SCRIPT, "--work-dir", WORK, "--current", "app",
+      "--exclude", "*.worktree", "--exclude", "old", "--list" }), cmd and t.show(cmd.argv))
+end
+
+do
+  local M = fresh{ exclude = "*.worktree", picker = "float" }
+  M.open(key_ctx("app"))
+  t.check("takes a single pattern, and passes it to the float",
+    t.same_list(float_args(), { "--work-dir", WORK, "--current", "app", "--exclude", "*.worktree" }),
+    t.show(float_args() or {}))
+end
+
+do
+  local M = fresh{ exclude = 42 }
+  t.check("ignores a bad exclude with a warning",
+    #M.options.exclude == 0 and #fake:warnings() == 1, t.show(fake:warnings()))
+end
+
+--------------------------------------------------------------------------------
 t.section("what the picker lists")
 --------------------------------------------------------------------------------
 
