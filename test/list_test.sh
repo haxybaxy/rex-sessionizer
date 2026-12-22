@@ -16,6 +16,8 @@ mkdir -p "$w/project1" "$w/project2/project2-fe" "$w/project2/project2-be" "$w/z
 touch "$w/project1/README.md" "$w/project2/project2-fe/package.json" "$w/project2/.DS_Store"
 
 failed=0
+# Extra script arguments for the next checks.
+extra=()
 
 # check LABEL CURRENT EXPECTED...
 check() {
@@ -23,7 +25,7 @@ check() {
     shift 2
     local expected got
     expected=$(printf '%s\n' "$@")
-    got=$("$script" --work-dir "$w" --current "$current" --list | sed "s|^$w/||")
+    got=$("$script" --work-dir "$w" --current "$current" ${extra[@]+"${extra[@]}"} --list | sed "s|^$w/||")
     # sed indents every line of the lists below, not just the first.
     # shellcheck disable=SC2001
     if [[ $got == "$expected" ]]; then
@@ -41,5 +43,11 @@ check "current session last"      project1    project2 zeta project1
 check "subprojects first"         project2    project2/project2-be project2/project2-fe project1 zeta project2
 check "siblings first"            project2-fe project2/project2-be project1 project2 zeta project2/project2-fe
 check "unknown session"           nosuch      project1 project2 zeta
+
+# Excluded directories, at the top level and nested.
+mkdir -p "$w/zeta.worktree" "$w/project2/project2-fe.worktree" "$w/old"
+extra=(--exclude '*.worktree' --exclude old)
+check "excludes by pattern"       ""          project1 project2 zeta
+check "excludes nested"           project2    project2/project2-be project2/project2-fe project1 zeta project2
 
 exit $failed

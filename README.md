@@ -84,6 +84,7 @@ require("rex-sessionizer").setup{
   picker   = "native",                 -- "float" picks with fzf in a floating terminal instead (see below)
   layout   = nil,                      -- function(name, path) -> rex.layout for a new session
   script   = nil,                      -- picker script (default: sessionizer.sh)
+  exclude  = {},                       -- glob patterns for directory names to leave out, e.g. { "*.worktree" }
 }
 ```
 
