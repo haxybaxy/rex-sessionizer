@@ -126,7 +126,8 @@ find_current_directory() {
     [[ -z $label ]] && return 0
     while IFS= read -r root; do
         while IFS= read -r dir; do
-            if [[ "$(basename "$dir")" == "$label" ]]; then
+            # Not basename: a process per directory takes seconds in a big tree.
+            if [[ ${dir##*/} == "$label" ]]; then
                 echo "$dir"
                 return
             fi
@@ -166,10 +167,11 @@ find_work_directories() {
 }
 
 # Candidates in picker order: context dirs, top-level dirs, current dir last.
+# Work dirs can overlap, so each directory is kept only where it comes first.
 candidates() {
     local current_dir=$1
     local all_dirs
-    all_dirs=$(find_work_directories "$current_dir")
+    all_dirs=$(find_work_directories "$current_dir" | awk '!seen[$0]++')
 
     if [[ -n $current_dir ]] && grep -qxF "$current_dir" <<< "$all_dirs"; then
         grep -vxF "$current_dir" <<< "$all_dirs" || true

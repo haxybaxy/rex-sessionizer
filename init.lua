@@ -426,6 +426,8 @@ function M.setup(opts)
   if type(entries) ~= "table" then
     if entries ~= nil then warn("ignoring option work_dirs: expected a list") end
     entries = { M.options.work_dir }
+  elseif entries.depth ~= nil and #entries > 1 then
+    warn("ignoring depth beside several work_dirs entries: give each its own, as { path, depth = n }")
   elseif entries.path ~= nil or type(entries.depth) == "number" then
     entries = { entries }  -- one entry given without its list
   end

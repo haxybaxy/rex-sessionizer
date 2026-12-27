@@ -241,6 +241,14 @@ do
 end
 
 do
+  local M = fresh{ work_dirs = { "~/work", "~/clients", depth = 1 } }
+  t.check("a depth beside several entries is ignored with a warning, keeping them all",
+    #M.options.work_dirs == 2 and M.options.work_dirs[1].path == WORK and M.options.work_dirs[1].depth == 0
+      and M.options.work_dirs[2].path == CLIENTS and M.options.work_dirs[2].depth == 0
+      and #fake:warnings() == 1, t.show(fake:warnings()))
+end
+
+do
   local M = fresh{ work_dirs = { "~/clients", { "~/work", depth = 1 } } }
   fake.dirs[SITE] = true
   local result = M.go({ origin = "key", session_id = fake:add_session("home") }, "acme/site")

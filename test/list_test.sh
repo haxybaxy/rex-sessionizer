@@ -66,6 +66,14 @@ check "no siblings of a depth-1 project from its group" notes \
 work_args=(--work-dir "$tmp/missing" --work-dir "$w")
 check "a missing work dir lists nothing" "" project1 project2 zeta
 
+# Overlapping work dirs: project2's subdirectories are both its subprojects and
+# projects of the second work dir.
+work_args=(--work-dir "$w" --work-dir "$w" --depth 1)
+check "overlapping work dirs list each project once" project2 \
+    project2/project2-be project2/project2-fe project1 zeta project2
+work_args=(--work-dir "$w" --work-dir "$w/")
+check "so does a work dir given twice" "" project1 project2 zeta
+
 # A depth that's not a number, and one with no work dir.
 for bad in "--work-dir $w --depth x" "--depth 1"; do
     # shellcheck disable=SC2086

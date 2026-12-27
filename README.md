@@ -123,6 +123,7 @@ require("rex-sessionizer").setup{
 - **Order**: projects are listed work dir by work dir, in the order given.
 - **Titles**: with more than one work dir, the palette shows projects as `~/` paths.
 - **Missing dirs**: a work dir that doesn't exist is skipped; the picker fails only when none of them exist.
+- **Same names**: sessions are found by directory name, so `~/clients/acme/site` and `~/clients/globex/site` share one session: picking the second opens the first one's. Give such projects different directory names.
 
 ## Pickers
 
@@ -138,7 +139,7 @@ require("rex-sessionizer").setup{
 
 ```sh
 rex do sessionizer                    # open the picker
-rex do sessionizer_go path=<dir>      # open a directory's session: an absolute path, ~/path, or a name under a work dir
+rex do sessionizer_go path=<dir>      # open a directory's session: an absolute path, ~/path, or a path relative to a work dir (acme/site)
 ```
 
 Run from the CLI, the switch needs Remote Control, whichever picker you use.
