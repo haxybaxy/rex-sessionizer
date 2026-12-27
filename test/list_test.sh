@@ -15,9 +15,17 @@ w=$tmp/work
 mkdir -p "$w/project1" "$w/project2/project2-fe" "$w/project2/project2-be" "$w/zeta"
 touch "$w/project1/README.md" "$w/project2/project2-fe/package.json" "$w/project2/.DS_Store"
 
+# A second work dir, scanned at depth 1: its subdirectories group projects.
+c=$tmp/clients
+mkdir -p "$c/acme/site" "$c/acme/shop/shop-fe" "$c/acme/shop/shop-be" "$c/globex/portal" "$c/globex/notes"
+touch "$c/acme/README.md" "$c/globex/portal/index.html"
+
 failed=0
 # Extra script arguments for the next checks.
 extra=()
+
+# The work dir arguments of the checks below; set per group of checks.
+work_args=(--work-dir "$w")
 
 # check LABEL CURRENT EXPECTED...
 check() {
@@ -25,7 +33,8 @@ check() {
     shift 2
     local expected got
     expected=$(printf '%s\n' "$@")
-    got=$("$script" --work-dir "$w" --current "$current" ${extra[@]+"${extra[@]}"} --list | sed "s|^$w/||")
+    got=$("$script" "${work_args[@]}" --current "$current" ${extra[@]+"${extra[@]}"} --list |
+        sed -e "s|^$w/||" -e "s|^$tmp/||")
     # sed indents every line of the lists below, not just the first.
     # shellcheck disable=SC2001
     if [[ $got == "$expected" ]]; then
@@ -44,7 +53,42 @@ check "subprojects first"         project2    project2/project2-be project2/proj
 check "siblings first"            project2-fe project2/project2-be project1 project2 zeta project2/project2-fe
 check "unknown session"           nosuch      project1 project2 zeta
 
+# Two work dirs, the second at depth 1.
+work_args=(--work-dir "$w" --work-dir "$c" --depth 1)
+
+check "several work dirs, in order" "" \
+    project1 project2 zeta clients/acme/shop clients/acme/site clients/globex/notes clients/globex/portal
+check "a depth-1 project is current" site \
+    project1 project2 zeta clients/acme/shop clients/globex/notes clients/globex/portal clients/acme/site
+check "a depth-1 project's subprojects first" shop \
+    clients/acme/shop/shop-be clients/acme/shop/shop-fe \
+    project1 project2 zeta clients/acme/site clients/globex/notes clients/globex/portal clients/acme/shop
+check "no siblings of a depth-1 project from its group" notes \
+    project1 project2 zeta clients/acme/shop clients/acme/site clients/globex/portal clients/globex/notes
+
+work_args=(--work-dir "$tmp/missing" --work-dir "$w")
+check "a missing work dir lists nothing" "" project1 project2 zeta
+
+# Overlapping work dirs: project2's subdirectories are both its subprojects and
+# projects of the second work dir.
+work_args=(--work-dir "$w" --work-dir "$w" --depth 1)
+check "overlapping work dirs list each project once" project2 \
+    project2/project2-be project2/project2-fe project1 zeta project2
+work_args=(--work-dir "$w" --work-dir "$w/")
+check "so does a work dir given twice" "" project1 project2 zeta
+
+# A depth that's not a number, and one with no work dir.
+for bad in "--work-dir $w --depth x" "--depth 1"; do
+    # shellcheck disable=SC2086
+    if "$script" $bad --list >/dev/null 2>&1; then
+        echo "FAIL rejects: $bad"; failed=1
+    else
+        echo "ok   rejects: $bad"
+    fi
+done
+
 # Excluded directories, at the top level and nested.
+work_args=(--work-dir "$w")
 mkdir -p "$w/zeta.worktree" "$w/project2/project2-fe.worktree" "$w/old"
 extra=(--exclude '*.worktree' --exclude old)
 check "excludes by pattern"       ""          project1 project2 zeta
@@ -56,5 +100,11 @@ touch "$w/old/project1/README.md" "$w/old/retired/README.md"
 check "a copy in an excluded dir isn't current" project1 project2 zeta project1
 check "nor are an excluded dir's own projects"  retired  project1 project2 zeta
 check "nor is an excluded dir"                  old      project1 project2 zeta
+
+# Excluding with several work dirs, the second at depth 1.
+work_args=(--work-dir "$w" --work-dir "$c" --depth 1)
+extra=(--exclude '*.worktree' --exclude old --exclude acme --exclude notes)
+check "excludes groups, and projects in the others" "" project1 project2 zeta clients/globex/portal
+check "an excluded group's projects aren't current" shop project1 project2 zeta clients/globex/portal
 
 exit $failed
