@@ -12,6 +12,7 @@ https://github.com/user-attachments/assets/09a28223-c15a-40e3-b7be-e7d16c04c0ba
 ## Features
 
 - **Switch or create**: fuzzy-pick a directory under `~/work` (or [several work dirs](#several-work-dirs)) to jump to its session. If it has none yet, one is created with a shell started in the directory. Directories you never want listed can be [excluded](#excluding-directories).
+- **New tabs**: a [second action](#new-tabs) opens the pick in a new tab instead, even when the project already has a session.
 - **Nested projects**: when the current project holds only directories (a repo split into `frontend/` and `backend/`), those are listed first. Inside one of them, its siblings are listed first. Top-level projects are always below, and the current project last.
 - **One session per directory**: sessions are labelled after their directory, so picking it again reopens the same session.
 
@@ -83,9 +84,10 @@ require("rex-sessionizer").setup{
   work_dirs = nil,                     -- several work dirs, each with an optional depth (see below)
   bounds   = { 0.15, 0.1, 0.7, 0.8 },  -- float x, y, width, height as fractions of the window
   picker   = "native",                 -- "float" picks with fzf in a floating terminal instead (see below)
-  layout   = nil,                      -- function(name, path) -> rex.layout for a new session
+  layout   = nil,                      -- function(name, path) -> rex.layout for a new session or tab
   script   = nil,                      -- picker script (default: sessionizer.sh)
   exclude  = {},                       -- glob patterns for directory names to leave out (see below)
+  home     = false,                    -- list the home directory too (see below)
 }
 ```
 
@@ -141,6 +143,22 @@ require("rex-sessionizer").setup{
 - **Every level**: excluded directories are left out of the top-level projects, subprojects and siblings, along with the projects inside them. With a `depth`, folders that group projects are skipped too.
 - **Only the picker**: `rex do sessionizer_go path=<dir>` still opens an excluded directory.
 
+### Home directory
+
+`home = true` lists the home directory too, as `~` at the top. Its session is labelled `home`, so a project directory named `home` would share it.
+
+## New tabs
+
+`sessionizer_new_tab` shows the same picker, but always opens something new: a tab in the project's session, started in the project directory, or the session itself if the project has none yet. It uses your `layout`, as a new session does.
+
+For example, to pick a project for each new session or tab with `cmd+n`, in place of Rex's New Session:
+
+```lua
+rex.bind("cmd+n", "sessionizer_new_tab")
+```
+
+Rex's own Change Session (`cmd+k`) then jumps between the open sessions. The action is also in the command palette as "New Tab in Project…".
+
 ## Pickers
 
 `picker = "native"`, the default since 0.3.0, lists projects in Rex's command palette. It needs a Rex whose server and app can show palette prompts (`rex.ui`, server API revision 17 or later).
@@ -156,6 +174,8 @@ require("rex-sessionizer").setup{
 ```sh
 rex do sessionizer                    # open the picker
 rex do sessionizer_go path=<dir>      # open a directory's session: an absolute path, ~/path, or a path relative to a work dir (acme/site)
+rex do sessionizer_new_tab            # open the picker, for a new tab
+rex do sessionizer_new_tab path=<dir> # open a new tab in a directory's session
 ```
 
 Run from the CLI, the switch needs Remote Control, whichever picker you use.
