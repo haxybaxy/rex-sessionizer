@@ -118,7 +118,7 @@ require("rex-sessionizer").setup{
 ```
 
 - **Matching**: each pattern is a shell glob (`*`, `?`, `[...]`) matched against the directory's name, not its path, so `archive` matches `~/work/archive` and `~/work/project2/archive`. Matching is case-sensitive.
-- **Every level**: excluded directories are left out of the top-level projects, subprojects and siblings.
+- **Every level**: excluded directories are left out of the top-level projects, subprojects and siblings, along with the projects inside them.
 - **Only the picker**: `rex do sessionizer_go path=<dir>` still opens an excluded directory.
 
 ## Pickers

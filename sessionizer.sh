@@ -92,15 +92,18 @@ get_top_level_directories() {
 }
 
 # The directory of the current session: the one (up to two levels deep) whose
-# name is the session's label.
+# name is the session's label. Excluded directories, and those inside one, don't
+# count: an archived copy must not stand in for the project of the same name.
 find_current_directory() {
-    local label=$1
+    local label=$1 parent
     [[ -z $label ]] && return 0
     find "$work_dir" -mindepth 1 -maxdepth 2 -type d 2>/dev/null | while IFS= read -r dir; do
-        if [[ "$(basename "$dir")" == "$label" ]]; then
-            echo "$dir"
-            return
-        fi
+        [[ ${dir##*/} == "$label" ]] || continue
+        is_excluded "$dir" && continue
+        parent=${dir%/*}
+        [[ $parent != "$work_dir" ]] && is_excluded "$parent" && continue
+        echo "$dir"
+        return
     done
 }
 

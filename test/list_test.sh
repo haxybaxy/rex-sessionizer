@@ -50,4 +50,11 @@ extra=(--exclude '*.worktree' --exclude old)
 check "excludes by pattern"       ""          project1 project2 zeta
 check "excludes nested"           project2    project2/project2-be project2/project2-fe project1 zeta project2
 
+# An excluded directory holding a copy of a project, and one of its own.
+mkdir -p "$w/old/project1" "$w/old/retired"
+touch "$w/old/project1/README.md" "$w/old/retired/README.md"
+check "a copy in an excluded dir isn't current" project1 project2 zeta project1
+check "nor are an excluded dir's own projects"  retired  project1 project2 zeta
+check "nor is an excluded dir"                  old      project1 project2 zeta
+
 exit $failed

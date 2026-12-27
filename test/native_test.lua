@@ -161,6 +161,12 @@ do
     #M.options.exclude == 0 and #fake:warnings() == 1, t.show(fake:warnings()))
 end
 
+do
+  local M = fresh{ exclude = { "old", 42, "*.worktree" } }
+  t.check("ignores a bad pattern in the list with a warning, keeping the others",
+    t.same_list(M.options.exclude, { "old", "*.worktree" }) and #fake:warnings() == 1, t.show(fake:warnings()))
+end
+
 --------------------------------------------------------------------------------
 t.section("what the picker lists")
 --------------------------------------------------------------------------------

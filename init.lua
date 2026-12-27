@@ -367,7 +367,16 @@ function M.setup(opts)
     end
   end
   M.options.work_dir = (expand_home(M.options.work_dir):gsub("/+$", ""))
-  if type(M.options.exclude) == "string" then M.options.exclude = { M.options.exclude } end
+  local exclude = M.options.exclude
+  if type(exclude) == "string" then exclude = { exclude } end
+  M.options.exclude = {}
+  for i, pattern in ipairs(exclude) do
+    if type(pattern) == "string" then
+      table.insert(M.options.exclude, pattern)
+    else
+      warn("ignoring exclude entry " .. i .. ": expected a pattern, got " .. type(pattern))
+    end
+  end
   M.options.script   = expand_home(M.options.script or (module_dir() .. "/sessionizer.sh"))
 
   rex.action{
