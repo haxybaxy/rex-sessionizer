@@ -332,4 +332,97 @@ do
     perform and perform.args.client_id == app.client_id and t.same_list(fake:selected(), { result.session_id }))
 end
 
+--------------------------------------------------------------------------------
+t.section("new tabs")
+--------------------------------------------------------------------------------
+
+local function new_windows() return fake:calls_to("session.new_window") end
+
+do
+  local M = fresh()
+  local existing = fake:add_session("api")
+  fake:answer(API)
+  local ctx = key_ctx("app")
+  local result = fake.actions.sessionizer_new_tab.run(ctx, {})
+  local window, shown = new_windows()[1], fake:calls_to("client.queue")[1]
+  t.check("a project with a session gets a new tab in its directory",
+    #new_windows() == 1 and window.args.session_id == existing
+      and window.args.layout.block.options.cwd == API and #fake:calls_to("session.create") == 0)
+  t.check("and the app shows that tab",
+    result.window_id and shown and shown.args.args.session_id == existing
+      and shown.args.args.window_id == result.window_id)
+  t.check("the palette says it's for a new tab", question().title == "New Tab in Project", question().title)
+end
+
+do
+  local M = fresh()
+  fake:answer(APP)
+  local result = M.new_tab(key_ctx())
+  t.check("a project without a session gets one, with no second tab",
+    result.created and #new_windows() == 0 and t.same_list(fake:selected(), { result.session_id }))
+end
+
+do
+  local M = fresh()
+  fake:add_session("app")
+  M.new_tab(key_ctx(), "app")
+  t.check("with a path, opens it without asking", #questions() == 0 and #new_windows() == 1)
+end
+
+do
+  local M = fresh{ layout = function(name, path) return { name = name, path = path } end }
+  fake:add_session("app")
+  M.new_tab(key_ctx(), APP)
+  local layout = new_windows()[1].args.layout
+  t.check("a new tab uses the layout option", layout.name == "app" and layout.path == APP)
+end
+
+do
+  local M = fresh()
+  local result = M.new_tab(key_ctx())
+  t.check("cancelling opens nothing", result.cancelled and #new_windows() == 0 and #fake:selected() == 0)
+end
+
+do
+  local M = fresh()
+  fake:answer(nil, "no_client")
+  M.new_tab(key_ctx("app"))
+  t.check("the float is told to open a new tab",
+    t.same_list(float_args(), { "--work-dir", WORK, "--current", "app", "--new-tab" }), t.show(float_args() or {}))
+end
+
+--------------------------------------------------------------------------------
+t.section("the home option")
+--------------------------------------------------------------------------------
+
+do
+  local M = fresh{ home = true }
+  fake.dirs[HOME] = true
+  listing.dirs = { HOME, APP }
+  fake:answer(HOME)
+  local result = M.open(key_ctx("app"))
+  t.check("asks the script for the home directory, and shows it as ~",
+    t.same_list(fake:commands()[1].argv, { SCRIPT, "--work-dir", WORK, "--current", "app", "--home", "--list" })
+      and question().items[1].title == "~", t.show(fake:commands()[1].argv))
+  t.check("its session is labelled home", fake:session(result.session_id).label == "home")
+  M.open(key_ctx("app"))
+  t.check("and is marked open", question().items[1].detail == "open", question().items[1].detail)
+  local again = M.new_tab(key_ctx("app"), "~")
+  t.check("~ as a path finds the same session", again.session_id == result.session_id and again.window_id)
+end
+
+do
+  local M = fresh()
+  fake.dirs[HOME] = true
+  local result = M.go(key_ctx("app"), HOME)
+  t.check("without the option, home's session is labelled after its directory",
+    fake:session(result.session_id).label == "me")
+end
+
+do
+  local M = fresh{ home = "~" }
+  t.check("a home that isn't true or false is ignored with a warning",
+    M.options.home == false and #fake:warnings() == 1, t.show(fake:warnings()))
+end
+
 t.done()

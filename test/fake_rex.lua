@@ -132,6 +132,11 @@ function methods.session_create(fake, args)
   return { session_id = fake:add_session(args.label) }
 end
 
+function methods.session_new_window(fake, args)
+  if not fake:session(args.session_id) then return nil, "session_not_found" end
+  return { window_id = fake:new_id("window") }
+end
+
 function methods.client_list(fake, args)
   local clients = {}
   for _, app in ipairs(fake.apps) do

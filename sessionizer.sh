@@ -4,7 +4,7 @@
 # that file for the Lua side.
 #
 #   sessionizer.sh --work-dir DIR [--depth N] ... [--current LABEL]
-#                  [--exclude PATTERN]... [--list]
+#                  [--exclude PATTERN]... [--home] [--new-tab] [--list]
 #
 # --work-dir may be given more than once. --depth applies to the work dir
 # before it: with depth 0, the default, the work dir's subdirectories are the
@@ -41,6 +41,11 @@
 # --exclude PATTERN leaves out directories whose name matches the glob PATTERN
 # (e.g. '*.worktree'), at every level. It can be given more than once.
 #
+# --home lists the home directory too, always first.
+#
+# --new-tab hands the pick to sessionizer_new_tab instead, which opens a new tab
+# when the project already has a session.
+#
 # --list prints the candidates in picker order, one absolute path per line,
 # and exits. The native picker (picker = "native" in init.lua) lists these in
 # Rex's command palette; it also helps with debugging.
@@ -51,6 +56,8 @@ work_dirs=()
 depths=()
 current=""
 list_only=false
+show_home=false
+action=sessionizer_go
 excludes=()
 
 while [[ $# -gt 0 ]]; do
@@ -66,6 +73,8 @@ while [[ $# -gt 0 ]]; do
             depths[${#depths[@]}-1]=$2; shift 2 ;;
         --current)  current=$2;  shift 2 ;;
         --exclude)  excludes+=("$2"); shift 2 ;;
+        --home)     show_home=true; shift ;;
+        --new-tab)  action=sessionizer_new_tab; shift ;;
         --list)     list_only=true; shift ;;
         *) echo "sessionizer: unknown option: $1" >&2; exit 2 ;;
     esac
@@ -194,12 +203,16 @@ find_work_directories() {
     fi
 }
 
-# Candidates in picker order: context dirs, top-level dirs, current dir last.
+# Candidates in picker order: with --home the home directory, then context dirs,
+# top-level dirs, current dir last.
 # Work dirs can overlap, so each directory is kept only where it comes first.
 candidates() {
     local current_dir=$1
     local all_dirs
-    all_dirs=$(find_work_directories "$current_dir" | awk '!seen[$0]++')
+    all_dirs=$({
+        if $show_home; then echo "$HOME"; fi
+        find_work_directories "$current_dir"
+    } | awk '!seen[$0]++')
 
     if [[ -n $current_dir ]] && grep -qxF "$current_dir" <<< "$all_dirs"; then
         grep -vxF "$current_dir" <<< "$all_dirs" || true
@@ -223,16 +236,19 @@ main() {
 
     local header="Switch project"
     [[ -n $current ]] && header="Current session: $current"
+    [[ $action == sessionizer_new_tab ]] && header="New tab in project"
 
     local selected
-    selected=$(candidates "$current_dir" | sed "s|^$HOME/||" |
+    selected=$(candidates "$current_dir" | sed -e "s|^$HOME/||" -e "s|^$HOME\$|~|" |
         fzf --header="$header" --prompt="project> ") || true
 
     [[ -z $selected ]] && return
+    # shellcheck disable=SC2088 # the picker shows the home directory as ~
+    [[ $selected == "~" ]] && selected=$HOME
     [[ $selected == /* ]] || selected="$HOME/$selected"
 
     # shellcheck disable=SC1010
-    if ! rex do sessionizer_go path="$selected" >/dev/null; then
+    if ! rex do "$action" path="$selected" >/dev/null; then
         echo
         echo "Could not switch to $selected." >&2
         echo "If the error above mentions Remote Control, turn it on in Rex → Settings → Rex Server." >&2

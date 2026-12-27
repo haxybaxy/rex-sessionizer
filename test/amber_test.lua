@@ -20,7 +20,7 @@ for _, chunk_name in ipairs{ ENTRY, "@" .. ENTRY } do
   fake:reset()
   local M = assert((loadstring or load)(code, chunk_name))("rex-sessionizer")
   M.setup({ work_dir = "/src" }, { name = "haxybaxy/rex-sessionizer", dir = t.root, module_dir = t.root })
-  for _, name in ipairs{ "sessionizer", "sessionizer_go" } do
+  for _, name in ipairs{ "sessionizer", "sessionizer_go", "sessionizer_new_tab" } do
     t.check("registers " .. name, fake.actions[name] ~= nil)
   end
   t.check("applies the spec's opts", M.options.work_dir == "/src", M.options.work_dir)

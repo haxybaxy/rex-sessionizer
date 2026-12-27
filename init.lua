@@ -20,6 +20,10 @@
 --   sessionizer      Open the picker.
 --   sessionizer_go   Switch to the session for a directory:
 --                      rex do sessionizer_go path=my-project
+--   sessionizer_new_tab
+--                    Open the picker, and open the pick in a new tab of its
+--                    session. With a path, open that directory without asking:
+--                      rex do sessionizer_new_tab path=my-project
 --
 -- How the picker hands back:
 --   picker = "native", the default: the action asks in Rex's command palette
@@ -27,7 +31,8 @@
 --   itself. It needs no fzf and, run from a key, no Remote Control.
 --   picker = "float", also used when Rex can't ask in the palette (see The
 --   native picker): the float runs sessionizer.sh, which picks with fzf and
---   hands the pick back with `rex do sessionizer_go`. The app accepts that
+--   hands the pick back with `rex do sessionizer_go`, or sessionizer_new_tab
+--   when that opened it. The app accepts that
 --   switch from the CLI only with Remote Control on (Rex → Settings → Rex
 --   Server). The action can't wait for the pick itself: the app stops taking
 --   input while a key-bound action runs.
@@ -53,14 +58,17 @@ M.options = {
   -- float when Rex can't ask there; "float" always runs fzf in a floating
   -- terminal.
   picker = "native",
-  -- function(name, path) returning the layout for a new session, built with
-  -- rex.layout. The default is one shell started in the directory.
+  -- function(name, path) returning the layout for a new session or tab, built
+  -- with rex.layout. The default is one shell started in the directory.
   layout = nil,
   -- The picker script. Defaults to sessionizer.sh beside this file.
   script = nil,
   -- Glob patterns for directory names to leave out of the picker, at every
   -- level: a string or a list, e.g. { "*.worktree", "archive" }.
   exclude = {},
+  -- Whether to list the home directory too, first. Its session is labelled
+  -- "home" rather than after the directory.
+  home = false,
 }
 
 local SHELL = "com.superlogical.terminal.shell"
@@ -92,6 +100,7 @@ local function module_dir()
 end
 
 local function expand_home(path)
+  if path == "~" then return os.getenv("HOME") end
   if path:sub(1, 2) == "~/" then return os.getenv("HOME") .. path:sub(2) end
   return path
 end
@@ -144,28 +153,42 @@ local function find_session(label)
   return nil
 end
 
+-- The label of a directory's session.
+local function session_name(path)
+  if M.options.home and path:gsub("/+$", "") == (os.getenv("HOME") or ""):gsub("/+$", "") then
+    return "home"
+  end
+  return basename(path)
+end
+
 local function default_layout(name, path)
   return rex.layout.block{ flavor = SHELL, options = { cwd = path } }
 end
 
+-- The blocks to start in a new tab for a directory.
+local function layout_for(path)
+  return (M.options.layout or default_layout)(session_name(path), path)
+end
+
 -- The session for a directory, created if missing. Returns session_id, created.
 local function session_for(path)
-  local name = basename(path)
+  local name = session_name(path)
   local existing = find_session(name)
   if existing then return existing, false end
   local created, err = rex.call("session.create", {
     label = name,
-    initial_windows = { { layout = (M.options.layout or default_layout)(name, path) } },
+    initial_windows = { { layout = layout_for(path) } },
   })
   if created == nil then fail(tostring(err)) end
   return created.session_id, true
 end
 
--- Ask the Rex app to show a session.
-local function show_in_app(ctx, session_id)
+-- Ask the Rex app to show a session, at the given window if there is one.
+local function show_in_app(ctx, session_id, window_id)
+  local target = { session_id = session_id, window_id = window_id }
   if ctx.origin == "key" or ctx.origin == "palette" then
     -- The app ran this action, so it accepts the request as is.
-    rex.client.queue("session.select", { session_id = session_id })
+    rex.client.queue("session.select", target)
     return
   end
   -- Run from the CLI or a script: ask the app(s) viewing this session. The app
@@ -179,7 +202,7 @@ local function show_in_app(ctx, session_id)
     local _, err = rex.call("client.perform", {
       client_id = c.client_id,
       action    = "session.select",
-      args      = { session_id = session_id },
+      args      = target,
       origin    = ctx.origin,
     })
     if err == nil then return end
@@ -252,16 +275,25 @@ local function resolve_path(path)
   fail("not a directory: " .. path)
 end
 
--- Switch the app to the session for a directory, creating it if needed.
-function M.go(ctx, path)
+-- Switch the app to the session for a directory, creating it if needed. With
+-- new_tab, a session that exists already gets a new tab in the directory.
+local function go(ctx, path, new_tab)
   path = resolve_path(path)
   local session_id, created = session_for(path)
-  local ok, err = pcall(show_in_app, ctx, session_id)
-  if not ok then
-    fail("session \"" .. basename(path) .. "\" is ready, but the app would not show it: " .. tostring(err))
+  local window_id
+  if new_tab and not created then
+    local window, err = rex.call("session.new_window", { session_id = session_id, layout = layout_for(path) })
+    if window == nil then fail(tostring(err)) end
+    window_id = window.window_id
   end
-  return { session_id = session_id, path = path, created = created }
+  local ok, err = pcall(show_in_app, ctx, session_id, window_id)
+  if not ok then
+    fail("session \"" .. session_name(path) .. "\" is ready, but the app would not show it: " .. tostring(err))
+  end
+  return { session_id = session_id, window_id = window_id, path = path, created = created }
 end
+
+function M.go(ctx, path) return go(ctx, path, false) end
 
 -- The picker script's command line for the session labelled current.
 local function script_command(current, ...)
@@ -273,13 +305,14 @@ local function script_command(current, ...)
     argv[#argv + 1] = "--exclude"
     argv[#argv + 1] = pattern
   end
+  if M.options.home then argv[#argv + 1] = "--home" end
   for _, arg in ipairs{ ... } do argv[#argv + 1] = arg end
   return argv
 end
 
 -- The fzf picker, in a float over the session the action runs in.
-local function float_pick(ctx)
-  local layer = open_picker(script_command(session_label(ctx.session_id) or ""))
+local function float_pick(ctx, new_tab)
+  local layer = open_picker(script_command(session_label(ctx.session_id) or "", new_tab and "--new-tab" or nil))
   return { layer_id = layer.layer_id }
 end
 
@@ -352,7 +385,7 @@ local function project_items(dirs, current)
   local items = {}
   for _, path in ipairs(dirs) do
     if #items >= MAX_ITEMS then break end
-    local name = basename(path)
+    local name = session_name(path)
     local detail
     if name == current then
       detail = "current"
@@ -364,7 +397,7 @@ local function project_items(dirs, current)
   return items
 end
 
-local function native_pick(ctx)
+local function native_pick(ctx, new_tab)
   local found = false
   for _, w in ipairs(M.options.work_dirs) do
     if is_dir(w.path) then found = true; break end
@@ -379,14 +412,14 @@ local function native_pick(ctx)
   local items = project_items(project_dirs(current), current)
 
   local answer, fallback = ask{
-    title       = "Project",
+    title       = new_tab and "New Tab in Project" or "Project",
     placeholder = #items > 0 and "Pick a project"
                   or ("Nothing under " .. work_dirs_shown()),
     items       = items,
   }
-  if fallback then return float_pick(ctx) end
+  if fallback then return float_pick(ctx, new_tab) end
   if answer == nil then return { cancelled = true } end
-  return M.go(ctx, answer)
+  return go(ctx, answer, new_tab)
 end
 
 --------------------------------------------------------------------------------
@@ -396,9 +429,18 @@ end
 -- Open the picker over the session the action runs in. Returns the float's
 -- layer_id when one opened; with the native picker, M.go's result, or
 -- cancelled = true.
-function M.open(ctx)
-  if use_native(ctx) then return native_pick(ctx) end
-  return float_pick(ctx)
+local function open(ctx, new_tab)
+  if use_native(ctx) then return native_pick(ctx, new_tab) end
+  return float_pick(ctx, new_tab)
+end
+
+function M.open(ctx) return open(ctx, false) end
+
+-- Open a new tab for a directory, in its session, which is created if needed.
+-- Without a path, ask for one with the picker; the result is then M.open's.
+function M.new_tab(ctx, path)
+  if path == nil then return open(ctx, true) end
+  return go(ctx, path, true)
 end
 
 -- A work_dirs entry as { path = ..., depth = n }, or nil and why not.
@@ -428,6 +470,8 @@ function M.setup(opts)
       warn('ignoring option picker: expected "native" or "float", got ' .. tostring(v))
     elseif k == "exclude" and type(v) ~= "table" and type(v) ~= "string" then
       warn("ignoring option exclude: expected a pattern or a list of patterns, got " .. type(v))
+    elseif k == "home" and type(v) ~= "boolean" then
+      warn("ignoring option home: expected true or false, got " .. type(v))
     else
       M.options[k] = v
     end
@@ -482,6 +526,16 @@ function M.setup(opts)
     category    = "Session",
     args        = { path = "string" },
     run = function(ctx, args) return M.go(ctx, args.path) end,
+  }
+
+  rex.action{
+    name        = "sessionizer_new_tab",
+    title       = "New Tab in Project…",
+    description = "Pick a directory under " .. work_dirs_shown() .. " and open a new tab there, in its session.",
+    category    = "Session",
+    keywords    = "project work directory tmux sessionizer window",
+    args        = { path = "string?" },
+    run = function(ctx, args) return M.new_tab(ctx, args.path) end,
   }
 
   return M

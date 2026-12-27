@@ -107,4 +107,40 @@ extra=(--exclude '*.worktree' --exclude old --exclude acme --exclude notes)
 check "excludes groups, and projects in the others" "" project1 project2 zeta clients/globex/portal
 check "an excluded group's projects aren't current" shop project1 project2 zeta clients/globex/portal
 
+# The home directory. The fixture's root stands in for it.
+export HOME=$tmp
+work_args=(--work-dir "$w")
+extra=(--exclude '*.worktree' --exclude old --home)
+check "lists the home directory first"  project2 \
+    "$tmp" project2/project2-be project2/project2-fe project1 zeta project2
+work_args=(--work-dir "$tmp/nowhere")
+check "even with no projects"           "" "$tmp"
+
+# What the float hands back, with stand-ins for fzf, which picks the first line,
+# and rex, which records its arguments.
+bin=$tmp/bin
+mkdir -p "$bin"
+printf '#!/bin/sh\nhead -n 1\n' >"$bin/fzf"
+# shellcheck disable=SC2016 # $* is for the stand-in to expand
+printf '#!/bin/sh\necho "$*" >"%s"\n' "$tmp/handed" >"$bin/rex"
+chmod +x "$bin/fzf" "$bin/rex"
+
+# hands_back LABEL EXPECTED ARGS...
+hands_back() {
+    local label=$1 expected=$2 got
+    shift 2
+    PATH=$bin:$PATH "$script" --work-dir "$w" --exclude old "$@"
+    got=$(cat "$tmp/handed")
+    if [[ $got == "$expected" ]]; then
+        echo "ok   $label"
+    else
+        echo "FAIL $label"; echo "  expected: $expected"; echo "  got:      $got"
+        failed=1
+    fi
+}
+
+hands_back "the float hands back the pick"  "do sessionizer_go path=$w/project1"
+hands_back "with --new-tab, for a new tab"  "do sessionizer_new_tab path=$w/project1" --new-tab
+hands_back "and the home directory"         "do sessionizer_go path=$tmp" --home
+
 exit $failed
