@@ -40,6 +40,7 @@ function Fake:reset()
   self.answers = {}      -- what rex.ui.pick answers, in order: { value, why, detail }
   self.run = nil         -- function(argv, opts) -> rex.exec's result, for commands other than test -d
   self.next_id = 0
+  self.attached = nil    -- { [session_id] = true } to be a connection attached to only these, as the CLI's is
   rex.ui = self.ui       -- a test may set it to nil, as in a Rex without prompts
 end
 
@@ -90,11 +91,11 @@ function Fake:calls_to(name)
   return found
 end
 
--- The argv of each command other than test -d, in order.
+-- The argv of each command other than test -d and sleep, in order.
 function Fake:commands()
   local found = {}
   for _, call in ipairs(self:calls_to("exec")) do
-    if call.args.argv[1] ~= "test" then found[#found + 1] = call.args end
+    if call.args.argv[1] ~= "test" and call.args.argv[1] ~= "sleep" then found[#found + 1] = call.args end
   end
   return found
 end
@@ -132,8 +133,16 @@ function methods.session_create(fake, args)
   return { session_id = fake:add_session(args.label) }
 end
 
+function methods.session_attach(fake, args)
+  if fake.attached then fake.attached[args.session_id] = true end
+  return { client_id = "client:self" }
+end
+
 function methods.session_new_window(fake, args)
   if not fake:session(args.session_id) then return nil, "session_not_found" end
+  if fake.attached and not fake.attached[args.session_id] then
+    return nil, "stream is not attached to session " .. args.session_id
+  end
   return { window_id = fake:new_id("window") }
 end
 
@@ -177,6 +186,7 @@ function Fake:api()
     exec = function(argv, opts)
       fake:record("exec", { argv = argv, opts = opts })
       if argv[1] == "test" and argv[2] == "-d" then return { ok = fake.dirs[argv[3]] == true } end
+      if argv[1] == "sleep" then return { ok = true, code = 0, stdout = "", stderr = "" } end
       if fake.run then return fake.run(argv, opts or {}) end
       return { ok = true, code = 0, stdout = "", stderr = "" }
     end,

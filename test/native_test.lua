@@ -356,6 +356,31 @@ end
 
 do
   local M = fresh()
+  local ctx = { origin = "key", session_id = fake:add_session("app") }
+  M.new_tab(ctx, APP)
+  local order = {}
+  for _, call in ipairs(fake.calls) do
+    if call.name == "session.new_window" or call.name == "client.queue" then order[#order + 1] = call.name end
+    if call.name == "exec" and call.args.argv[1] == "sleep" then order[#order + 1] = "sleep" end
+  end
+  t.check("the app gets a moment to learn about the tab before it's asked to show it",
+    t.same_list(order, { "session.new_window", "sleep", "client.queue" }), t.show(order))
+  t.check("run by the app, it doesn't attach", #fake:calls_to("session.attach") == 0)
+end
+
+do
+  local M = fresh()
+  local existing = fake:add_session("app")
+  fake:add_app({ existing })
+  fake.attached = {}
+  local result = M.new_tab({ origin = "cli", session_id = existing }, APP)
+  local perform = fake:calls_to("client.perform")[1]
+  t.check("run from the CLI, it attaches to the session first",
+    result.window_id and perform and perform.args.args.window_id == result.window_id)
+end
+
+do
+  local M = fresh()
   fake:answer(APP)
   local result = M.new_tab(key_ctx())
   t.check("a project without a session gets one, with no second tab",

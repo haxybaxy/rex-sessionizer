@@ -183,10 +183,35 @@ local function session_for(path)
   return created.session_id, true
 end
 
+-- Whether the app itself ran the action, from a key or its palette, rather than
+-- the CLI or a script.
+local function run_by_app(ctx)
+  return ctx.origin == "key" or ctx.origin == "palette"
+end
+
+-- How long the app gets to learn about a new tab before it's asked to show it.
+-- Asked at once, it stays on the tab it shows when the new one is in the same
+-- session, and reports no error. 0.05 is enough on a fast machine.
+local NEW_TAB_DELAY = 0.2
+
+-- Open a tab for a directory in a session. Returns its window_id.
+local function new_tab_in(ctx, session_id, path)
+  if not run_by_app(ctx) then
+    -- Rex takes this only from a connection attached to the session. The app's
+    -- is already; the CLI's isn't.
+    local attached, err = rex.call("session.attach", { session_id = session_id })
+    if attached == nil then fail(tostring(err)) end
+  end
+  local window, err = rex.call("session.new_window", { session_id = session_id, layout = layout_for(path) })
+  if window == nil then fail(tostring(err)) end
+  rex.exec{ "sleep", tostring(NEW_TAB_DELAY) }  -- actions have no rex.sleep
+  return window.window_id
+end
+
 -- Ask the Rex app to show a session, at the given window if there is one.
 local function show_in_app(ctx, session_id, window_id)
   local target = { session_id = session_id, window_id = window_id }
-  if ctx.origin == "key" or ctx.origin == "palette" then
+  if run_by_app(ctx) then
     -- The app ran this action, so it accepts the request as is.
     rex.client.queue("session.select", target)
     return
@@ -282,9 +307,7 @@ local function go(ctx, path, new_tab)
   local session_id, created = session_for(path)
   local window_id
   if new_tab and not created then
-    local window, err = rex.call("session.new_window", { session_id = session_id, layout = layout_for(path) })
-    if window == nil then fail(tostring(err)) end
-    window_id = window.window_id
+    window_id = new_tab_in(ctx, session_id, path)
   end
   local ok, err = pcall(show_in_app, ctx, session_id, window_id)
   if not ok then
