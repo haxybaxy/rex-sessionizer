@@ -3,7 +3,8 @@
 # rex-sessionizer picker. Started by init.lua in a floating terminal; see
 # that file for the Lua side.
 #
-#   sessionizer.sh --work-dir DIR [--depth N] ... [--current LABEL] [--list]
+#   sessionizer.sh --work-dir DIR [--depth N] ... [--current LABEL]
+#                  [--exclude PATTERN]... [--list]
 #
 # --work-dir may be given more than once. --depth applies to the work dir
 # before it: with depth 0, the default, the work dir's subdirectories are the
@@ -37,6 +38,9 @@
 # - When not in project2: project1, project2
 # - When in project2 or its subdirectories: project2-fe, project2-be, project1, project2
 #
+# --exclude PATTERN leaves out directories whose name matches the glob PATTERN
+# (e.g. '*.worktree'), at every level. It can be given more than once.
+#
 # --list prints the candidates in picker order, one absolute path per line,
 # and exits. The native picker (picker = "native" in init.lua) lists these in
 # Rex's command palette; it also helps with debugging.
@@ -47,6 +51,7 @@ work_dirs=()
 depths=()
 current=""
 list_only=false
+excludes=()
 
 while [[ $# -gt 0 ]]; do
     case $1 in
@@ -60,6 +65,7 @@ while [[ $# -gt 0 ]]; do
             fi
             depths[${#depths[@]}-1]=$2; shift 2 ;;
         --current)  current=$2;  shift 2 ;;
+        --exclude)  excludes+=("$2"); shift 2 ;;
         --list)     list_only=true; shift ;;
         *) echo "sessionizer: unknown option: $1" >&2; exit 2 ;;
     esac
@@ -69,19 +75,6 @@ if [[ ${#work_dirs[@]} -eq 0 ]]; then
     depths=(0)
 fi
 
-# The directories whose subdirectories are projects: each work dir, or with a
-# depth, the directories that many levels below it.
-roots=()
-for i in "${!work_dirs[@]}"; do
-    if [[ ${depths[i]} -eq 0 ]]; then
-        roots+=("${work_dirs[i]}")
-    else
-        while IFS= read -r root; do
-            roots+=("$root")
-        done < <({ find "${work_dirs[i]}" -mindepth "${depths[i]}" -maxdepth "${depths[i]}" -type d 2>/dev/null || true; } | sort -f)
-    fi
-done
-
 # Functions
 has_only_directories() {
     local dir=$1
@@ -90,12 +83,43 @@ has_only_directories() {
     non_dirs=$(find "$dir" -mindepth 1 -maxdepth 1 ! -type d ! -name ".DS_Store" 2>/dev/null | wc -l)
 
     # True if: no non-dir items AND at least one subdirectory exists
-    [[ $non_dirs -eq 0 ]] && [[ -n "$(find "$dir" -mindepth 1 -maxdepth 1 -type d 2>/dev/null)" ]]
+    [[ $non_dirs -eq 0 ]] && [[ -n "$(subdirectories "$dir")" ]]
 }
 
-# A work dir that doesn't exist lists nothing, so the others still list.
+# True if the directory's name matches an --exclude pattern.
+is_excluded() {
+    local name=${1##*/} pattern
+    # The ${a[@]+...} form keeps bash 3.2 quiet about an empty array under set -u.
+    for pattern in ${excludes[@]+"${excludes[@]}"}; do
+        # shellcheck disable=SC2053 # the pattern is a glob on purpose
+        [[ $name == $pattern ]] && return 0
+    done
+    return 1
+}
+
+# Subdirectories of a directory, sorted, without excluded ones. A work dir that
+# doesn't exist lists nothing, so the others still list.
 subdirectories() {
-    { find "$1" -mindepth 1 -maxdepth 1 -type d 2>/dev/null || true; } | sort -f
+    { find "$1" -mindepth 1 -maxdepth 1 -type d 2>/dev/null || true; } | sort -f |
+        while IFS= read -r dir; do
+            is_excluded "$dir" || echo "$dir"
+        done
+}
+
+# The directories whose subdirectories are projects: each work dir, or with a
+# depth, the directories that many levels below it, without excluded ones.
+roots=()
+find_roots() {
+    local i level n dir
+    for i in "${!work_dirs[@]}"; do
+        level=${work_dirs[i]}
+        for ((n = 0; n < 10#${depths[i]}; n++)); do
+            [[ -n $level ]] || break
+            level=$(while IFS= read -r dir; do subdirectories "$dir"; done <<< "$level")
+        done
+        [[ -n $level ]] || continue
+        while IFS= read -r dir; do roots+=("$dir"); done <<< "$level"
+    done
 }
 
 # Bash 3.2, macOS's, treats an empty array as unset under set -u.
@@ -120,17 +144,21 @@ get_top_level_directories() {
 }
 
 # The directory of the current session: the first one (up to two levels below
-# a root) whose name is the session's label.
+# a root) whose name is the session's label. Excluded directories, and those
+# inside one, don't count: an archived copy must not stand in for the project
+# of the same name.
 find_current_directory() {
-    local label=$1 root dir
+    local label=$1 root dir parent
     [[ -z $label ]] && return 0
     while IFS= read -r root; do
         while IFS= read -r dir; do
             # Not basename: a process per directory takes seconds in a big tree.
-            if [[ ${dir##*/} == "$label" ]]; then
-                echo "$dir"
-                return
-            fi
+            [[ ${dir##*/} == "$label" ]] || continue
+            is_excluded "$dir" && continue
+            parent=${dir%/*}
+            [[ $parent != "$root" ]] && is_excluded "$parent" && continue
+            echo "$dir"
+            return
         done < <(find "$root" -mindepth 1 -maxdepth 2 -type d 2>/dev/null)
     done < <(all_roots)
 }
@@ -183,6 +211,8 @@ candidates() {
 
 # Main script
 main() {
+    find_roots
+
     local current_dir
     current_dir=$(find_current_directory "$current")
 

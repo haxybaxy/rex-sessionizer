@@ -58,6 +58,9 @@ M.options = {
   layout = nil,
   -- The picker script. Defaults to sessionizer.sh beside this file.
   script = nil,
+  -- Glob patterns for directory names to leave out of the picker, at every
+  -- level: a string or a list, e.g. { "*.worktree", "archive" }.
+  exclude = {},
 }
 
 local SHELL = "com.superlogical.terminal.shell"
@@ -232,14 +235,6 @@ local function work_dirs_shown()
   return table.concat(shown, ", ")
 end
 
--- A command: the script, the work dirs, then rest.
-local function script_command(rest)
-  local argv = { M.options.script }
-  for _, a in ipairs(work_dir_args()) do argv[#argv + 1] = a end
-  for _, a in ipairs(rest) do argv[#argv + 1] = a end
-  return argv
-end
-
 -- An absolute path, ~/path, or a name under a work dir (or under home), as an
 -- absolute project directory.
 local function resolve_path(path)
@@ -268,9 +263,23 @@ function M.go(ctx, path)
   return { session_id = session_id, path = path, created = created }
 end
 
+-- The picker script's command line for the session labelled current.
+local function script_command(current, ...)
+  local argv = { M.options.script }
+  for _, arg in ipairs(work_dir_args()) do argv[#argv + 1] = arg end
+  argv[#argv + 1] = "--current"
+  argv[#argv + 1] = current
+  for _, pattern in ipairs(M.options.exclude) do
+    argv[#argv + 1] = "--exclude"
+    argv[#argv + 1] = pattern
+  end
+  for _, arg in ipairs{ ... } do argv[#argv + 1] = arg end
+  return argv
+end
+
 -- The fzf picker, in a float over the session the action runs in.
 local function float_pick(ctx)
-  local layer = open_picker(script_command{ "--current", session_label(ctx.session_id) or "" })
+  local layer = open_picker(script_command(session_label(ctx.session_id) or ""))
   return { layer_id = layer.layer_id }
 end
 
@@ -316,7 +325,7 @@ end
 -- The project directories in picker order, as sessionizer.sh --list prints
 -- them for the session labelled current.
 local function project_dirs(current)
-  local result, err = rex.exec(script_command{ "--current", current, "--list" }, { timeout = 10 })
+  local result, err = rex.exec(script_command(current, "--list"), { timeout = 10 })
   if result == nil then fail("can't run " .. M.options.script .. ": " .. tostring(err)) end
   if not result.ok then fail("listing projects failed: " .. first_line(result.stderr)) end
   local dirs = {}
@@ -417,6 +426,8 @@ function M.setup(opts)
       warn("ignoring unknown option " .. tostring(k))
     elseif k == "picker" and not PICKERS[v] then
       warn('ignoring option picker: expected "native" or "float", got ' .. tostring(v))
+    elseif k == "exclude" and type(v) ~= "table" and type(v) ~= "string" then
+      warn("ignoring option exclude: expected a pattern or a list of patterns, got " .. type(v))
     else
       M.options[k] = v
     end
@@ -443,6 +454,16 @@ function M.setup(opts)
   if #work_dirs == 0 then work_dirs = { { path = M.options.work_dir, depth = 0 } } end
   M.options.work_dirs = work_dirs
   M.options.work_dir  = work_dirs[1].path
+  local exclude = M.options.exclude
+  if type(exclude) == "string" then exclude = { exclude } end
+  M.options.exclude = {}
+  for i, pattern in ipairs(exclude) do
+    if type(pattern) == "string" then
+      table.insert(M.options.exclude, pattern)
+    else
+      warn("ignoring exclude entry " .. i .. ": expected a pattern, got " .. type(pattern))
+    end
+  end
   M.options.script   = expand_home(M.options.script or (module_dir() .. "/sessionizer.sh"))
 
   rex.action{

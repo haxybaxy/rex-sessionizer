@@ -21,6 +21,8 @@ mkdir -p "$c/acme/site" "$c/acme/shop/shop-fe" "$c/acme/shop/shop-be" "$c/globex
 touch "$c/acme/README.md" "$c/globex/portal/index.html"
 
 failed=0
+# Extra script arguments for the next checks.
+extra=()
 
 # The work dir arguments of the checks below; set per group of checks.
 work_args=(--work-dir "$w")
@@ -31,7 +33,8 @@ check() {
     shift 2
     local expected got
     expected=$(printf '%s\n' "$@")
-    got=$("$script" "${work_args[@]}" --current "$current" --list | sed -e "s|^$w/||" -e "s|^$tmp/||")
+    got=$("$script" "${work_args[@]}" --current "$current" ${extra[@]+"${extra[@]}"} --list |
+        sed -e "s|^$w/||" -e "s|^$tmp/||")
     # sed indents every line of the lists below, not just the first.
     # shellcheck disable=SC2001
     if [[ $got == "$expected" ]]; then
@@ -83,5 +86,25 @@ for bad in "--work-dir $w --depth x" "--depth 1"; do
         echo "ok   rejects: $bad"
     fi
 done
+
+# Excluded directories, at the top level and nested.
+work_args=(--work-dir "$w")
+mkdir -p "$w/zeta.worktree" "$w/project2/project2-fe.worktree" "$w/old"
+extra=(--exclude '*.worktree' --exclude old)
+check "excludes by pattern"       ""          project1 project2 zeta
+check "excludes nested"           project2    project2/project2-be project2/project2-fe project1 zeta project2
+
+# An excluded directory holding a copy of a project, and one of its own.
+mkdir -p "$w/old/project1" "$w/old/retired"
+touch "$w/old/project1/README.md" "$w/old/retired/README.md"
+check "a copy in an excluded dir isn't current" project1 project2 zeta project1
+check "nor are an excluded dir's own projects"  retired  project1 project2 zeta
+check "nor is an excluded dir"                  old      project1 project2 zeta
+
+# Excluding with several work dirs, the second at depth 1.
+work_args=(--work-dir "$w" --work-dir "$c" --depth 1)
+extra=(--exclude '*.worktree' --exclude old --exclude acme --exclude notes)
+check "excludes groups, and projects in the others" "" project1 project2 zeta clients/globex/portal
+check "an excluded group's projects aren't current" shop project1 project2 zeta clients/globex/portal
 
 exit $failed
